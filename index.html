@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Earth Creator</title>
+<meta name="description" content="Watch 250 million years of real plate tectonics, then take over: push plates, split continents, raise mountains, and zoom down to the valleys.">
+<meta name="theme-color" content="#05070c">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23134a6b'/%3E%3Cpath d='M5 9l8-2 3 5-4 4-1 6-5-4zM18 14l7-5 4 7-5 9-5-3z' fill='%238aa35a'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/style.css">
+<link rel="modulepreload" href="src/main.js">
+</head>
+<body>
+<canvas id="gl" tabindex="0" aria-label="The planet. Drag to turn, scroll or pinch to zoom, arrow keys to move."></canvas>
+<canvas id="ink" aria-hidden="true"></canvas>
+
+<header id="when">
+  <p id="world"></p>
+  <h1><span id="time"></span> <small id="unit"></small></h1>
+  <p id="period"></p>
+  <p id="caption" aria-live="polite"></p>
+</header>
+
+<nav id="top">
+  <button id="bWorlds" aria-haspopup="dialog">Worlds</button>
+  <button id="bView" aria-expanded="false" aria-controls="views">View: <span id="viewName">Natural</span></button>
+  <button id="bSet" aria-expanded="false" aria-controls="settings">Settings</button>
+</nav>
+<section id="views" class="pop" hidden aria-label="Map view"></section>
+<section id="settings" class="pop" hidden aria-label="Settings">
+  <label>Vertical exaggeration <output id="oEx"></output><input id="sEx" type="range" min="-2" max="2" step=".1" value="0"></label>
+  <label>Sun height <output id="oSun"></output><input id="sSun" type="range" min="4" max="80" step="1" value="36"></label>
+  <label>Sea level <output id="oSea"></output><input id="sSea" type="range" min="-200" max="200" step="10" value="0"></label>
+  <label>Global temperature <output id="oTemp"></output><input id="sTemp" type="range" min="-10" max="12" step=".5" value="0"></label>
+  <label class="tick"><input id="cBounds" type="checkbox" checked> Plate boundaries</label>
+  <label class="tick"><input id="cLabels" type="checkbox"> Plate names and speeds</label>
+  <label class="tick"><input id="cClouds" type="checkbox" checked> Clouds</label>
+  <label class="tick"><input id="cDry" type="checkbox"> Drain the oceans</label>
+  <label class="tick"><input id="cNat" type="checkbox" checked> Sinking slabs pull plates</label>
+</section>
+
+<div id="tools" role="radiogroup" aria-label="Tools">
+  <button role="radio" data-tool="look" aria-checked="true"><svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16M12 4l-2.5 2.5M12 4l2.5 2.5M12 20l-2.5-2.5M12 20l2.5-2.5M4 12l2.5-2.5M4 12l2.5 2.5M20 12l-2.5-2.5M20 12l-2.5 2.5"/></svg>Look</button>
+  <button role="radio" data-tool="push" aria-checked="false"><svg viewBox="0 0 24 24"><path d="M3 7v10M7 7v10M11 12h10M17 8l4 4-4 4"/></svg>Push</button>
+  <button role="radio" data-tool="split" aria-checked="false"><svg viewBox="0 0 24 24"><path d="M13 3l-3 6 4 4-3 8M7 8l-4 4 4 4M17 8l4 4-4 4"/></svg>Split</button>
+  <button role="radio" data-tool="weld" aria-checked="false"><svg viewBox="0 0 24 24"><path d="M12 3v18M2 12h7M6 9l3 3-3 3M22 12h-7M18 9l-3 3 3 3"/></svg>Weld</button>
+  <button role="radio" data-tool="plume" aria-checked="false"><svg viewBox="0 0 24 24"><path d="M12 21v-9M8 12c-4-1-4-7 1-7 1-3 6-3 7 0 4 0 4 6 0 7zM9 21h6"/></svg>Plume</button>
+</div>
+<p id="hint" hidden></p>
+<aside id="card" hidden></aside>
+<div id="legend" hidden></div>
+<div id="toasts" aria-live="polite"></div>
+
+<footer id="bar">
+  <button id="play" aria-label="Play"><svg viewBox="0 0 24 24"><path id="playIcon" d="M7 4l13 8-13 8z"/></svg></button>
+  <div id="line"><canvas id="tl" aria-hidden="true"></canvas><input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Timeline. Move back to rewind."></div>
+  <label id="speed"><span class="sr">Speed</span><select id="rate"></select></label>
+</footer>
+<p id="scale"><span id="sText"></span><i id="sBar"></i><span id="exNote"></span></p>
+
+<dialog id="worlds"><h2>Choose a world</h2><div id="cards"></div><button id="closeW">Close</button></dialog>
+<div id="load"><p>Assembling Pangaea…</p></div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

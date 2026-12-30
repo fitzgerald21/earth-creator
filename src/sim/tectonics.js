@@ -545,7 +545,7 @@ export class Tectonics {
     B.name = this.newName(A.name); B.drive = A.drive.slice(); B.hold = 40; A.hold = 40;
     const h = [mid[1] * n[2] - mid[2] * n[1], mid[2] * n[0] - mid[0] * n[2], mid[0] * n[1] - mid[1] * n[0]]; // opening pole
     for (let i = 0; i < 3; i++) { B.drive[i] += h[i] * 1.8 / CM; A.drive[i] -= h[i] * 1.8 / CM; }
-    this.recount(); this.compose(); this.sample(); this.events.push({ type: 'split', a: A.name, b: B.name }); return np;
+    this.recount(); this.buildMasks(); this.compose(); this.act.fill(0); this.gain.fill(0); this.polHit.fill(0); this.sample(); this.events.push({ type: 'split', a: A.name, b: B.name }); return np;
   }
   recount() { for (const f of this.frames) if (f) f.cells = 0; for (let b = 0; b < this.nblk; b++) if (this.blkF[b] >= 0) { let s = 0; for (let k = b << 8, e = k + 256; k < e; k++) s += this.own[k] ? 1 : 0; this.frames[this.blkF[b]].cells += s; } }
   newName(from) { const base = from.replace(/ (I|II|III|IV|V|VI|VII|VIII|IX|X)$/, ''), used = new Set(this.frames.filter(Boolean).map(f => f.name)); for (const r of ['II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X']) if (!used.has(base + ' ' + r)) return base + ' ' + r; return base; }
@@ -559,7 +559,7 @@ export class Tectonics {
   }
   leaveHistory() { // hand control from the published rotations to the force balance
     if (!this.history) return; const { frames, plateOf, omega } = this; this.recount();
-    this.regroupHistory();
+    this.regroupHistory(); for (const p of this.plateList()) if (this.time < -1) frames[p.id].name = p.name;
     for (let f = 0; f < frames.length; f++) if (frames[f]) { const p = plateOf[f]; for (let i = 0; i < 3; i++) omega[f * 3 + i] = omega[p * 3 + i]; frames[f].drive = [omega[p * 3], omega[p * 3 + 1], omega[p * 3 + 2]]; frames[f].hold = 0; frames[f].age = 0; }
     this.history = null; this.mos = null; this.pol.fill(0); this.cleanup();
   }
@@ -589,6 +589,10 @@ export class Tectonics {
     const out = [], { frames, plateOf, omega, C, owner, grid } = this, m = new Map();
     for (let c = 0; c < grid.n; c++) { const p = plateOf[owner[c]]; let e = m.get(p); if (!e) m.set(p, e = { n: 0, cont: 0, x: 0, y: 0, z: 0 }); e.n += grid.area[c]; if (C[c] > 0.5) e.cont += grid.area[c]; e.x += grid.pos[3 * c]; e.y += grid.pos[3 * c + 1]; e.z += grid.pos[3 * c + 2]; }
     for (const [p, e] of m) { if (!frames[p]) continue; const c = norm([e.x, e.y, e.z]), w = [omega[p * 3], omega[p * 3 + 1], omega[p * 3 + 2]]; out.push({ id: p, name: frames[p].name, area: e.n, cont: e.cont / e.n, c, w, speed: Math.hypot(w[1] * c[2] - w[2] * c[1], w[2] * c[0] - w[0] * c[2], w[0] * c[1] - w[1] * c[0]) * CM, held: frames[p].hold > 0 }); }
+    if (this.history) { // name the great landmasses of the past
+      const has = (p, n) => frames.some((f, i) => f && f.name === n && plateOf[i] === p && f.cells > 200);
+      for (const o of out) { const af = has(o.id, 'Africa'), na = has(o.id, 'North America'), sa = has(o.id, 'South America'), eu = has(o.id, 'Eurasia'); if (af && na && sa) o.name = 'Pangaea'; else if (af && sa && has(o.id, 'Antarctica')) o.name = 'Gondwana'; else if (na && eu) o.name = 'Laurasia'; else if (af && sa) o.name = 'West Gondwana'; else if (has(o.id, 'Antarctica') && has(o.id, 'Australia')) o.name = has(o.id, 'India') ? 'East Gondwana' : 'Australia–Antarctica'; }
+    }
     return out.sort((a, b) => b.area - a.area);
   }
 }

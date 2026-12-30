@@ -14,7 +14,7 @@ export const VIEWS = [
   ['Crust thickness', { css: 'linear-gradient(90deg,#303062,#6159ac,#bf62a3,#f1a662,#fdf1b4)', a: '0 km', b: '70 km' }], ['Temperature', { css: 'linear-gradient(90deg,#9e76bf,#5a91cf,#c4dcd4,#f3ce75,#d44f50)', a: '−35 °C', b: '30 °C' }], ['Rainfall', { css: 'linear-gradient(90deg,#c4a675,#dccd9d,#a2c89a,#46adbf,#4159b8)', a: 'Dry', b: '3.6 m a year' }]
 ];
 export const WORLDS = [['history', 'Real Earth, from Pangaea', '250 million years of reconstructed plate motions. Interrupt it whenever you like.'], ['today', 'Earth today', 'Start from the present map and measured plate velocities.'], ['super', 'New supercontinent', 'One huge landmass, just starting to break apart.'], ['random', 'Random planet', 'Scattered continents on a planet nobody has seen.']];
-export const RATES = [[.01, '10,000 yr/s'], [.1, '100,000 yr/s'], [.5, '500,000 yr/s'], [1, '1 Myr/s'], [3, '3 Myr/s'], [10, '10 Myr/s']];
+export const RATES = [[.01, '10,000 yr/s'], [.1, '100,000 yr/s'], [.5, '500,000 yr/s'], [1, '1 Myr/s'], [3, '3 Myr/s'], [1000, 'As fast as it goes']];
 export function biome(T, P, h) {
   const pet = .0589 * Math.max(1.5, Math.min(30, T)), a = P / pet; if (T < -14) return 'Ice sheet'; if (T < -10) return 'Snowfields and bare rock'; if (T < -6) return h > 1.5 ? 'Alpine tundra' : 'Tundra'; if (a < .15) return T > 14 ? 'Desert' : 'Cold desert'; if (a < .4) return T > 18 ? 'Dry savanna' : 'Steppe';
   if (a < .75) return T > 20 ? 'Savanna' : 'Grassland and open woodland'; if (T < 6) return 'Boreal forest'; if (T < 17) return a > 1.8 ? 'Temperate rainforest' : 'Temperate forest'; return a > 1.35 ? 'Tropical rainforest' : 'Tropical seasonal forest';

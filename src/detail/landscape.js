@@ -72,7 +72,7 @@ export class Landscape {
       for (let it = 0; it < iters; it++) {
         if (sf > 0) this.hold(z, m, h0, sf, sea); flow = route(z, m, sea, h0, inflow, run, half, st); Q = flow.Q; const { order, rcv, fill, no } = flow, Sc = [0.19, 0.46, 0.68][L], Qc = [0, 0.004, 0.0065][L]; // below ~0.1 km2 of catchment there is no channel, only hillslope
         for (let i = 0; i < no; i++) {
-          const c = order[i], r = rcv[c]; if (r < 0) continue; const diag = ((r - c) % m === 0 || Math.abs(r - c) === 1) ? 1 : 1.41421, dd = st * diag, zr = Math.max(z[r], sea - 0.002); if (fill[c] > z[c] + 1e-5) { z[c] = Math.min(fill[c], z[c] + (fill[c] - z[c]) * 0.35); continue; }
+          const c = order[i], r = rcv[c]; if (r < 0) continue; const diag = ((r - c) % m === 0 || Math.abs(r - c) === 1) ? 1 : 1.41421, dd = st * diag, zr = Math.max(z[r], sea - 0.002); if (fill[c] > z[c] + 1e-5) { z[c] = Math.min(fill[c], z[c] + (fill[c] - z[c]) * 0.6); continue; }
           const A = k0[c] * Math.max(0, Math.sqrt(Q[c]) - Qc) * dtE / dd, zn = (z[c] + A * zr) / (1 + A); z[c] = Math.min(zn, zr + Sc * dd * (1 + 0.35 * (hd ? hd[c] : 0) + 0.3 * JIT[(c * 7 + (c >> 9)) & 4095]));
         }
         for (let r = L === 2 ? 2 : 1; r > 0; r--) creep(z, m, sea, L === 2 ? 0.38 : L === 1 ? 0.2 : 0.06, Q);
@@ -139,29 +139,33 @@ export class Landscape {
   // turn the last drainage solution into water surfaces, river channels and surface texture
   finish(z, n, flow, o) {
     const { L, dx, sea, T, P, lk, sed, lat, hard, amp } = o, { Q, rcv, fill, order, no } = flow, N2 = n * n, water = new Float32Array(N2).fill(-99), aux = new Uint8Array(N2 * 4), sdf = new Float32Array(N2).fill(9), zr = new Float32Array(N2);
-    const Tn = o.expand(T, n), Pn = o.expand(P, n), deep = [0.02, 0.006, 0.002][L];
+    const Tn = o.expand(T, n), Pn = o.expand(P, n), deep = [0.02, 0.008, 0.004][L];
     // depressions that survive: lakes where it is wet enough, playas where it is not
     for (let i = 0; i < no; i++) { const c = order[i], dp = fill[c] - z[c]; if (dp > deep) { const t = Tn[c] - 6.5 * Math.max(0, z[c] - sea), wet = Pn[c] / Math.max(0.12, 0.0589 * Math.max(0, t)); if (wet > 0.55) water[c] = fill[c]; else z[c] += dp * 0.7; } else if (dp > 0) z[c] = fill[c]; }
     { // lakes known to the planet model: spread each level outwards a little and let the terrain draw the shore
       const G = lk.slice(); for (let r = 0; r < 3; r++) { const q = G.slice(); for (let j = 1; j < M - 1; j++) for (let i = 1; i < M - 1; i++) { const c = j * M + i; if (q[c] < -5) G[c] = Math.max(q[c - 1], q[c + 1], q[c - M], q[c + M]); } }
       for (let c = 0; c < N2; c++) { const v = G[Math.min(M - 1, ((c / n | 0) * M / n) | 0) * M + Math.min(M - 1, ((c % n) * M / n) | 0)]; if (v > -5 && v > z[c] && z[c] > sea - 0.4) water[c] = Math.max(water[c], v); } }
+    { // give every shore a real bank, so the waterline follows a smooth contour instead of cell edges
+      const e = [0.008, 0.004, 0.0012][L]; for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const c = j * n + i; if (water[c] > z[c]) { z[c] = Math.min(z[c], water[c] - e); continue; } const w = Math.max(water[c - 1], water[c + 1], water[c - n], water[c + n], water[c - n - 1], water[c - n + 1], water[c + n - 1], water[c + n + 1]); if (w > -50 && z[c] < w + e) z[c] = w + e; }
+    }
     // river polylines: smooth the staircase of the grid, add meanders on flat ground
-    const Qmin = [1.6, 0.05, 0.0025][L], X = new Float32Array(N2), Y = new Float32Array(N2), up = new Int32Array(N2).fill(-1), list = [];
+    const Qmin = [1.6, 0.07, 0.006][L], X = new Float32Array(N2), Y = new Float32Array(N2), up = new Int32Array(N2).fill(-1), list = [];
     for (let i = no - 1; i >= 0; i--) { const c = order[i]; X[c] = (c % n) + .5; Y[c] = ((c / n) | 0) + .5; if (Q[c] < Qmin) continue; list.push(c); const r = rcv[c]; if (r >= 0 && (up[r] < 0 || Q[c] > Q[up[r]])) up[r] = c; }
     for (const c of list) { const r = rcv[c]; if (r >= 0 && !X[r]) { X[r] = (r % n) + .5; Y[r] = ((r / n) | 0) + .5; } }
     for (const c of list) { const r = rcv[c], s = r >= 0 ? Math.max(0, z[c] - z[r]) / dx : 0, a = 0.75 * Math.exp(-s * 160) + 0.25; X[c] += a * 1.1 * noise3(X[c] * .21, Y[c] * .21, 3.3); Y[c] += a * 1.1 * noise3(X[c] * .21, Y[c] * .21, 9.7); }
     for (let k = 0; k < 3; k++) for (const c of list) { const r = rcv[c], u = up[c]; if (r < 0 || u < 0) continue; X[c] = X[c] * .5 + (X[r] + X[u]) * .25; Y[c] = Y[c] * .5 + (Y[r] + Y[u]) * .25; }
     const fl = new Float32Array(N2).fill(99); // distance to the river in units of floodplain half-width
+    const rq = new Float32Array(N2); // discharge of the nearest channel
     for (const c of list) {
       const r = rcv[c]; if (r < 0 || water[c] > z[c]) continue; const q = Q[c] * 31.7, real = 0.0036 * Math.sqrt(q) / dx, hw = Math.max(real, [0.26, 0.2, 0.22][L] * clamp(0.6 + 0.35 * Math.log10(Q[c] / Qmin), 0.5, 1.7)), fp = L ? hw * 5 + 0.6 : hw * 2, rad = Math.min(14, Math.max(hw + 2.2, fp + 1));
       const ax = X[c], ay = Y[c], bx = X[r] - ax, by = Y[r] - ay, ll = bx * bx + by * by + 1e-9, x0 = Math.max(0, Math.floor(Math.min(ax, X[r]) - rad)), x1 = Math.min(n - 1, Math.ceil(Math.max(ax, X[r]) + rad)), y0 = Math.max(0, Math.floor(Math.min(ay, Y[r]) - rad)), y1 = Math.min(n - 1, Math.ceil(Math.max(ay, Y[r]) + rad)), za = z[c], zb = Math.max(sea, z[r]);
-      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const px = x + .5 - ax, py = y + .5 - ay, t = clamp((px * bx + py * by) / ll, 0, 1), D = Math.hypot(px - bx * t, py - by * t), k = y * n + x; if (D - hw < sdf[k]) sdf[k] = D - hw; const e = D / fp; if (e < fl[k]) { fl[k] = e; zr[k] = mix(za, zb, t); } }
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const px = x + .5 - ax, py = y + .5 - ay, t = clamp((px * bx + py * by) / ll, 0, 1), D = Math.hypot(px - bx * t, py - by * t), k = y * n + x; if (D - hw < sdf[k]) { sdf[k] = D - hw; rq[k] = Q[c]; } const e = D / fp; if (e < fl[k]) { fl[k] = e; zr[k] = mix(za, zb, t); } }
     }
     for (let c = 0; c < N2; c++) { // floodplains and channel beds
       if (fl[c] < 1.6 && z[c] > sea) { const flat = L ? sstep(1.6, 0.5, fl[c]) : 0, tgt = zr[c] + 0.0015 * dx; if (z[c] < tgt + dx * 0.12) z[c] = mix(z[c], Math.min(z[c], tgt), flat * 0.85); if (sdf[c] < 0.4) z[c] = Math.min(z[c], zr[c] - (L ? dx * 0.02 : 0)); }
     }
     for (let c = 0; c < N2; c++) {
-      const k = c * 4; aux[k] = clamp(128 + sdf[c] * 48, 0, 255); aux[k + 1] = clamp(Math.log2(1 + Q[c] / Qmin * 4) * 28, 0, 255);
+      const k = c * 4; aux[k] = clamp(128 + sdf[c] * 48, 0, 255); aux[k + 1] = clamp(Math.log2(1 + Math.max(Q[c], sdf[c] < 2.7 ? rq[c] : 0) / Qmin * 4) * 22, 0, 255);
       aux[k + 2] = clamp((fl[c] < 2 ? (2 - fl[c]) * 90 : 0) + 160 * Math.min(1, lat(sed, ((c % n) + .5) / n, ((c / n | 0) + .5) / n) * 0.5), 0, 255); aux[k + 3] = clamp(128 + (hard ? hard[c] : 0) * 110, 0, 255);
     }
     return { water, aux };
@@ -193,10 +197,10 @@ function creep(z, m, sea, k, Q) { // soil creep rounds hilltops, leaves channels
 // Priority-flood with 1 m buckets, picking each cell's receiver among already-drained neighbours,
 // then accumulate runoff. O(n).
 const JIT = new Float32Array(4096); { const r = rng(77); for (let i = 0; i < 4096; i++) JIT[i] = r() * 2 - 1; }
-const NB = 24000; let head = new Int32Array(NB);
+const NB = 24000; const head = new Int32Array(NB), tail = new Int32Array(NB); // first in, first out: water crosses flats by the shortest way
 function route(z, m, sea, h0, inflow, run, half, st) {
   const N2 = m * m, next = new Int32Array(N2), fill = new Float32Array(N2), rcv = new Int32Array(N2).fill(-1), order = new Int32Array(N2), st8 = new Uint8Array(N2), Q = new Float32Array(N2); head.fill(-1); const bk = v => clamp(((v + 11.5) * 1000) | 0, 0, NB - 1); let lo = NB, no = 0;
-  const push = (c, v) => { fill[c] = v; st8[c] = 1; const b = bk(v); next[c] = head[b]; head[b] = c; if (b < lo) lo = b; };
+  const push = (c, v) => { fill[c] = v; st8[c] = 1; const b = bk(v); next[c] = -1; if (head[b] < 0) head[b] = c; else next[tail[b]] = c; tail[b] = c; if (b < lo) lo = b; };
   const hm = Math.round(Math.sqrt(h0.length)), kk = hm / m;
   for (let j = 0, c = 0; j < m; j++) for (let i = 0; i < m; i++, c++) if (z[c] <= sea && h0[Math.min(hm - 1, (j * kk) | 0) * hm + Math.min(hm - 1, (i * kk) | 0)] < sea + 0.03) push(c, z[c]); else if (i === 0 || j === 0 || i === m - 1 || j === m - 1) push(c, z[c]);
   const D = [-1, 1, -m, m, -m - 1, -m + 1, m - 1, m + 1], G = [1, 1, 1, 1, .7071, .7071, .7071, .7071];

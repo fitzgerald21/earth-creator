@@ -1,0 +1,9 @@
+import test from 'node:test'; import assert from 'node:assert/strict'; import { grid, data, make, stats } from './util.js'; import { earthToday } from '../src/sim/worlds.js'; import { ll2v } from '../src/sim/grid.js'; import { KIND } from '../src/sim/tectonics.js';
+const D = await data(), sim = make(s => earthToday(s, D)), { tec, surf } = sim, s0 = stats(sim);
+test('today matches the measured planet', () => { assert.ok(Math.abs(s0.land - .292) < .015, 'land ' + s0.land); assert.ok(Math.abs(s0.height - .8) < .12); assert.equal(s0.bad, 0); });
+test('known boundaries come out as the right kind', () => { // look for the kind within ~200 km
+  const near = (la, lo) => { const v = ll2v(la, lo), k = new Set(); for (let c = 0; c < grid.n; c++) if (tec.bsrc[c] === c && grid.pos[3 * c] * v[0] + grid.pos[3 * c + 1] * v[1] + grid.pos[3 * c + 2] * v[2] > .9994) k.add(tec.bkind[c]); return k; };
+  assert.ok(near(0, -25).has(KIND.DIV) || near(-10, -13).has(KIND.DIV), 'mid-Atlantic ridge'); assert.ok(near(-22, -71).has(KIND.SUB) || near(-22, -71).has(KIND.OVER), 'Peru-Chile trench'); assert.ok(near(27.5, 86).has(KIND.COLL), 'Himalaya');
+});
+test('land rainfall is near the observed 0.75 m a year, tropics wetter than the Sahara', () => { let p = 0, a = 0; for (let c = 0; c < grid.n; c++) if (surf.z[c] > 0) { p += surf.P[c] * grid.area[c]; a += grid.area[c]; } assert.ok(p / a > .55 && p / a < .95, String(p / a)); const P = (la, lo) => grid.sample(surf.P, ...ll2v(la, lo)); assert.ok(P(-3, -60) > 4 * P(23, 10)); });
+test('ten million years on, crust is conserved and plates keep sane speeds', () => { let n = 0; while (tec.time < 10 && n++ < 60) sim.step(1); const s = stats(sim); assert.equal(s.bad, 0); assert.ok(Math.abs(s.vol / s0.vol - 1) < .04, 'volume ' + s.vol / s0.vol); for (const p of tec.plateList()) assert.ok(p.speed < 20, p.name + ' ' + p.speed); });

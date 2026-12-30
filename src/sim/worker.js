@@ -1,9 +1,9 @@
 // Simulation worker: owns the planet, steps it on demand and ships render snapshots back.
-import { Grid, v2ll } from './grid.js';
+import { Grid } from './grid.js';
 import { Simulation, earthHistory, earthToday, inventedWorld, loadData } from './worlds.js';
 import { boundaryLines, riverLines } from './outline.js';
 
-const N = 256; let grid, sim, data, running = false, rate = 0, last = 0, budget = 0, busy = false, need = false, world = null, snaps = [], stepMs = 200, want = 0;
+const N = 256; let grid, sim, data, running = false, rate = 0, last = 0, budget = 0, busy = false, snaps = [], stepMs = 200, sent = 0, drawn = 0; // number of the newest snapshot sent, and of the newest one the page has drawn
 const read = async url => { const r = await fetch(url); if (!r.ok) throw new Error(url + ' ' + r.status); const b = new Uint8Array(await r.arrayBuffer()); if (b[0] !== 0x1f || b[1] !== 0x8b) return b; return new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()); };
 
 const half = new Float32Array(1), hi = new Int32Array(half.buffer);
@@ -28,7 +28,7 @@ function snapshot(full) {
   };
   for (let c = 0; c < n; c++) { const k = src[c]; if (k >= 0) { msg.fold[3 * c] = pfx[k]; msg.fold[3 * c + 1] = pfy[k]; msg.fold[3 * c + 2] = pfz[k]; } }
   let mx = -99, lo = 99, land = 0, area = 0; for (let c = 0; c < n; c++) { if (z[c] > mx) mx = z[c]; if (z[c] < lo) lo = z[c]; area += grid.area[c]; if (z[c] > surf.sea) land += grid.area[c]; } msg.stats.max = mx - surf.sea; msg.stats.min = lo - surf.sea; msg.stats.land = land / area;
-  postMessage(msg, [z, A, B, C, frame, plate, mats, msg.river, msg.Q, msg.bounds, msg.T, msg.P, msg.lake, msg.rcv, msg.fold, vol, fresh, msg.S, msg.thick, msg.cont, msg.age].map(a => a.buffer));
+  msg.n = ++sent; postMessage(msg, [z, A, B, C, frame, plate, mats, msg.river, msg.Q, msg.bounds, msg.T, msg.P, msg.lake, msg.rcv, msg.fold, vol, fresh, msg.S, msg.thick, msg.cont, msg.age].map(a => a.buffer));
 }
 
 // rewind: compact copies of the crust pool, thinned as they accumulate
@@ -50,7 +50,8 @@ function restore(time) {
 }
 
 function loop() {
-  if (!running) { busy = false; return; } busy = true; const now = performance.now(), el = Math.min(0.5, (now - last) / 1000); last = now; budget += el * rate;
+  if (!running) { busy = false; return; } busy = true; if (sent - drawn > 1) { last = performance.now(); setTimeout(loop, 8); return; } // never outrun the display
+  const now = performance.now(), el = Math.min(0.5, (now - last) / 1000); last = now; budget += el * rate;
   const small = rate < 1; // at human-scale rates take many short steps so rivers and coasts visibly move
   if (budget > (small ? Math.min(0.02, rate * 0.4) : Math.min(1, rate * 0.25))) {
     const wasHist = !!sim.tec.history, t0 = performance.now(), dt = sim.step(Math.min(budget, 1.2)); stepMs = stepMs * 0.8 + 0.2 * (performance.now() - t0); budget = Math.max(0, Math.min(budget - dt, rate * 0.5));
@@ -59,16 +60,17 @@ function loop() {
   setTimeout(loop, 0);
 }
 function start(m) {
-  if (!grid) grid = new Grid(N); sim = new Simulation(grid); snaps = []; budget = 0; world = m.world;
+  if (!grid) grid = new Grid(N); sim = new Simulation(grid); snaps = []; budget = 0;
   if (m.world === 'history') earthHistory(sim, data, 250); else if (m.world === 'today') earthToday(sim, data); else inventedWorld(sim, m.seed, m.world === 'super');
-  remember(); snapshot();
+  remember(); snapshot(); last = performance.now(); if (running && !busy) loop();
 }
 onmessage = async ({ data: m }) => {
-  const t = sim && sim.tec;
+  const t = sim && sim.tec; if (!sim && m.type !== 'start' && m.type !== 'run') return;
   try {
     switch (m.type) {
       case 'start': if (!data) data = await loadData(m.base, read); start(m); break;
-      case 'run': rate = m.rate; if (m.on && !running) { running = true; last = performance.now(); budget = 0; if (!busy) loop(); } else running = m.on; break;
+      case 'run': rate = m.rate; if (m.on && !running) { running = true; last = performance.now(); budget = 0; if (!busy && sim) loop(); } else running = m.on; break;
+      case 'seen': drawn = Math.max(drawn, m.n); break;
       case 'diverge': case 'push': case 'split': case 'merge': {
         if (t.history) { t.leaveHistory(); sim.seaLimit = null; sim.surf.volume = sim.surf.oceanVolumeAt(sim.surf.sea); postMessage({ type: 'diverged', time: t.time }); }
         if (m.type === 'push') { const p = t.plateOf[t.owner[grid.index(...m.p)]]; t.setPush(p, m.p, m.v); }

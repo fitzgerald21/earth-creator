@@ -6,7 +6,7 @@ import { PERIODS, STORY, VIEWS, WORLDS, RATES, epoch, biome } from './ui/story.j
 const $ = id => document.getElementById(id), q = new URLSearchParams(location.search), canvas = $('gl'), ink = $('ink'), cx = ink.getContext('2d'), BASE = new URL('../data/', import.meta.url).href;
 const low = q.get('q') === 'low' || (q.get('q') !== 'high' && (matchMedia('(pointer: coarse)').matches || (navigator.hardwareConcurrency || 8) <= 4));
 const S = { world: 'history', seed: 1, snap: null, prev: null, playing: false, rate: 3, tool: 'look', mode: 0, exMul: 1, sunEl: 36, sea: 0, temp: 0, bounds: true, labels: false, clouds: true, dry: false, hi: -1, tint: 0, disp: 0, marks: [], diverged: null, arrive: 0, gap: 400, end: 100, fresh: true, stepMs: 0 };
-const grid = new Grid(256), cam = new Camera(); let r;
+const grid = new Grid(256), cam = new Camera(); cam.aspect = innerWidth / innerHeight; let r;
 try { r = new Renderer(canvas, { low }); } catch (e) { fail(e.message === 'no-webgl2' ? 'This browser or graphics driver has no WebGL 2, which the planet needs. Try a current version of Chrome, Edge, Firefox or Safari.' : 'The graphics driver rejected a shader. ' + e.message); throw e; }
 function fail(t) { $('load').classList.remove('off'); $('load').innerHTML = '<p></p>'; $('load').firstChild.textContent = t; }
 const sim = new Worker(new URL('./sim/worker.js', import.meta.url), { type: 'module' }), land = new Worker(new URL('./detail/worker.js', import.meta.url), { type: 'module' });
@@ -27,15 +27,15 @@ function onSnap(m) {
   const now = performance.now(), p = S.snap; m.grid = grid; m.id = (p?.id || 0) + 1; const jump = S.fresh || !p || m.time < p.time - 1e-9 || m.time - p.time > 5; m.dt = jump ? 0 : m.time - p.time;
   if (!jump && m.dt > 0) S.gap = S.gap * .6 + .4 * Math.min(1500, now - S.arrive); S.arrive = now; S.snap = m; S.disp = m.time - m.dt; S.stepMs = m.stats.stepMs; r.setSnap(m);
   if (jump) { r.clearWindows(); det.cur = [null, null, null]; det.epoch++; } if (S.fresh) { S.fresh = false; $('load').classList.add('off'); }
-  if (!S.playing) S.disp = m.time; for (const e of m.events) if (e.type === 'weld' && !m.history) toast(`${e.a} and ${e.b} have locked together.`); else if (e.type === 'gone' && !m.history) toast(`${e.a} has been swallowed completely.`);
-  if (m.time > S.end * .92) S.end = Math.ceil((m.time * 1.35 + 20) / 50) * 50; if (S.card) card(S.card);
+  if (!S.playing) S.disp = m.time; for (const e of m.events) if (e.type === 'weld' && !m.history && now - (S.welded || -1e9) > 4000 && !/Microplate/.test(e.a + e.b)) toast(`${e.a} and ${e.b} have locked together.`); else if (e.type === 'gone' && !m.history && !/^Microplate/.test(e.a) && m.time !== S.diverged && S.was === false) toast(`${e.a} has been swallowed completely.`);
+  S.was = m.history; if (m.time > S.end * .92) S.end = Math.ceil((m.time * 1.35 + 20) / 50) * 50; if (S.card) card(S.card);
 }
 const post = (m, t) => sim.postMessage(m, t);
 function start(world, seed = (Math.random() * 1e6) | 0) {
   Object.assign(S, { world, seed, fresh: true, diverged: null, card: null, disp: 0, marks: [], end: 100 }); $('card').hidden = true; $('load').firstChild.textContent = { history: 'Assembling Pangaea…', today: 'Reading today’s map…', super: 'Gathering a supercontinent…', random: 'Making a planet…' }[world]; $('load').classList.remove('off');
   post({ type: 'start', world, seed, base: BASE }); const c = { history: [8, 8], today: [18, 25], super: [5, 0], random: [15, 0] }[world], la = c[0] * Math.PI / 180, lo = c[1] * Math.PI / 180; cam.goal = null; cam.f = [Math.cos(la) * Math.cos(lo), Math.sin(la), -Math.cos(la) * Math.sin(lo)]; cam.head = cam.hT = 0; cam.tilt = cam.tT = 0; cam.d = 30000; cam.dT = homeD(); setPlay(world === 'history');
 }
-const homeD = () => 15200 / Math.min(1, cam.aspect * .92);
+const homeD = () => 15200 / Math.min(1, cam.aspect * 1.02);
 function setPlay(on) { S.playing = on; $('playIcon').setAttribute('d', on ? 'M7 4h3.5v16H7zM14 4h3.5v16H14z' : 'M7 4l13 8-13 8z'); $('play').setAttribute('aria-label', on ? 'Pause' : 'Play'); post({ type: 'run', on, rate: S.rate }); }
 
 // ---- landscape windows under the camera -------------------------------------------------------------
@@ -93,7 +93,7 @@ function act() {
   if (!S.snap) return; const a = back(tool0), b = tool1; if (S.tool === 'plume') { post({ type: 'plume', p: tool0, s: 1.1 }); toast('A plume is rising here.'); }
   else if (S.tool === 'push') { const u = pushVec(tool0, b), p = plateAt(tool0); if (!u) { toast('Drag further to give the plate a push.'); return; } post({ type: 'push', p: a, v: u.v }); toast(`${p?.name || 'Plate'}: pushed ${bearing(tool0, u.v)} at ${u.sp.toFixed(1)} cm a year.`); if (!S.playing) setPlay(true); }
   else if (S.tool === 'split') { if (V.dot(tool0, b) > .9995) toast('Draw a longer line across the plate.'); else { post({ type: 'split', a, b: back(b) }); if (!S.playing) setPlay(true); } }
-  else if (S.tool === 'weld') { const p = plateAt(tool0), o = plateAt(b); if (p && o && p !== o) { post({ type: 'merge', a: p.id, b: o.id }); toast(`${p.name} and ${o.name} now move as one.`); } else toast('Start on one plate and finish on another.'); }
+  else if (S.tool === 'weld') { const p = plateAt(tool0), o = plateAt(b); if (p && o && p !== o) { S.welded = performance.now(); post({ type: 'merge', a: p.id, b: o.id }); toast(`${p.name} and ${o.name} now move as one.`); } else toast('Start on one plate and finish on another.'); }
 }
 function bearing(p, v) { const l = Math.hypot(p[0], p[2]) || 1, e = (v[0] * p[2] - v[2] * p[0]) / l, n = v[1] / l; return ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][Math.round(((Math.atan2(e, n) / Math.PI * 4) + 8) % 8) % 8]; }
 function setTool(t) { S.tool = t; document.querySelectorAll('#tools button').forEach(b => { const on = b.dataset.tool === t; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; }); canvas.classList.toggle('tool', t !== 'look'); $('hint').hidden = t === 'look'; $('hint').textContent = HINT[t] || ''; if (t !== 'look') hideCard(); if (t !== 'look' && cam.dT < 2500) cam.flyTo(cam.f, 6500, 0); }
@@ -127,7 +127,7 @@ RATES.forEach(([v, n]) => $('rate').add(new Option(n, v, v === 3, v === 3))); $(
 const fmtMa = t => t < 1 ? t.toFixed(2) : t < 10 ? t.toFixed(1) : t.toFixed(0), span = () => S.world === 'history' ? [-250, S.snap && S.snap.time > 0 ? Math.max(50, S.end) : 0] : [0, S.end];
 let capT = null; function header() {
   const t = S.disp, h = S.world === 'history' || S.world === 'today', a = Math.abs(t); $('world').textContent = S.diverged != null ? 'Your alternate Earth' : { history: t > .005 ? 'Earth’s future' : 'Real Earth history', today: t > .005 ? 'Earth’s future' : 'Earth today', super: 'New supercontinent', random: 'Planet ' + S.seed }[S.world];
-  if (h && a < .005) { $('time').textContent = 'Today'; $('unit').textContent = ''; } else { $('time').textContent = a < .1 ? Math.round(a * 1e6 / 1e3).toLocaleString('en') : S.rate < 1 ? a.toFixed(2) : fmtMa(a); $('unit').textContent = (a < .1 ? 'thousand' : 'million') + ' years' + (h ? t < 0 ? ' ago' : ' from now' : ''); }
+  if (h && a < .005) { $('time').textContent = 'Today'; $('unit').textContent = ''; } else { $('time').textContent = a < .1 ? Math.round(a * 1e6 / 1e3).toLocaleString('en') : S.rate < 1 ? a.toFixed(2) : fmtMa(a); $('unit').textContent = (a < .1 ? 'thousand' : 'million') + ' years' + (h ? t < 0 ? ' ago' : ' from now' : ' in'); }
   $('period').textContent = S.world === 'history' && t < -.005 ? epoch(-t) : ''; let c = ''; if (S.world === 'history' && S.diverged == null && t < -.3) for (const [m, s] of STORY) if (-t <= m + .2) c = s; if (c !== capT) { capT = c; $('caption').textContent = c; }
 }
 const tl = $('tl'), tx = tl.getContext('2d'); function timeline() {
@@ -156,7 +156,7 @@ function frame(now) {
   if (s) { const d0 = S.disp, want = s.time - s.dt * Math.max(0, 1 - (now - S.arrive) / Math.max(60, S.gap)); S.disp = Math.max(d0, Math.min(s.time, want)); const adv = S.disp - d0; if (adv > 0 && adv < 5 && cam.d < 5000) { const w = spin(s.frame[grid.index(...back(cam.f))], adv); cam.f = V.unit(V.add(cam.f, V.cross(w, cam.f))); if (S.card) { const w2 = spin(s.frame[grid.index(...back(S.card))], adv); S.card = V.unit(V.add(S.card, V.cross(w2, S.card))); } } }
   const ex = autoExag(cam.d) * S.exMul; cam.update(dt, height, ex); if (!s) return; windows(now); r.resize(W(), H(), devicePixelRatio);
   const o = cam.frame(), l = Math.hypot(cam.f[0], cam.f[2]) || 1, E = [cam.f[2] / l, 0, -cam.f[0] / l], N = V.cross(cam.f, E), el = (S.sunEl + Math.max(0, 54 - S.sunEl) * clamp((Math.log(cam.d) - 8) / 1.4, 0, 1)) * Math.PI / 180, az = -.85, sun = V.unit(V.add(V.add(cam.f.map(v => v * Math.sin(el)), N, Math.cos(az) * Math.cos(el)), E, Math.sin(az) * Math.cos(el)));
-  const far = clamp((Math.log(cam.d) - Math.log(500)) / (Math.log(4000) - Math.log(500)), 0, 1); r.draw(cam, { sun, ex, delta: S.disp - s.time, mode: S.mode, dry: S.dry, clouds: S.clouds && !S.mode && !S.dry ? far * .85 : 0, hi: S.hi, tint: S.tint, air: .34 + .66 * clamp((Math.log(cam.d) - 3) / 4.6, 0, 1), rivers: S.mode ? .8 : .75, bounds: S.bounds || S.mode === 1 ? (S.mode === 1 ? 1 : .8) * clamp((cam.d - 130) / 500, 0, 1) : 0, cssH: H() }, now); overlay(); if (now - uiT > 90) { uiT = now; header(); timeline(); scaleBar(ex); if (S.tint && !S.card) S.tint = 0; }
+  const far = clamp((Math.log(cam.d) - Math.log(500)) / (Math.log(4000) - Math.log(500)), 0, 1); r.draw(cam, { sun, ex, delta: S.disp - s.time, mode: S.mode, dry: S.dry, clouds: S.clouds && !S.mode && !S.dry ? far * .85 : 0, hi: S.hi, tint: S.tint, air: .34 + .66 * clamp((Math.log(cam.d) - 5) / 3.7, 0, 1), rivers: S.mode ? .8 : .75, bounds: S.bounds || S.mode === 1 ? (S.mode === 1 ? 1 : .8) * clamp((cam.d - 130) / 500, 0, 1) : 0, cssH: H() }, now); overlay(); if (s.seen !== true) { s.seen = true; post({ type: 'seen', n: s.n }); } if (now - uiT > 90) { uiT = now; header(); timeline(); scaleBar(ex); if (S.tint && !S.card) S.tint = 0; }
 }
 if (low) S.sunEl = 36; legend(); setTool('look'); start(['history', 'today', 'super', 'random'].includes(q.get('world')) ? q.get('world') : 'history', q.get('seed') ? +q.get('seed') : undefined); requestAnimationFrame(frame);
 globalThis.app = { S, cam, r, det, setPlay, setTool, start, post };

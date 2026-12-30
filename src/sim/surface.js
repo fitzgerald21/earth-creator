@@ -178,8 +178,9 @@ const cv = this.conv[s];
       const c = order[i], t = Tsl[c] - 6.5 * Math.max(0, z[c] - sea); land += area[c]; Q[c] += runoff(P[c], t) * 1e-3 * area[c]; let out = Q[c];
       const b = basin[c];
       if (b >= 0 && basins[b].entry === c) { // lake outlet: evaporation may keep it from ever spilling
-        const B = basins[b], ev = Math.max(0.02, pet(t) * 1.15 - P[c]) * 1e-3 * B.area, f = Math.min(1, Q[c] / ev);
-        let k = 0, w = 0; if (f < 1) { while (k < 15 && (w += hyp[b * 16 + k]) < f * B.area) k++; } else k = 16; // rise until evaporation from the flooded area balances the inflow
+        const B = basins[b], ev = Math.max(0.02, pet(t) * 1.15 - P[c]) * 1e-3 * B.area, f = Math.min(1, Q[c] / ev), g = f * 0.45; // part of the water soaks away
+        // closed basins fill until evaporation balances inflow; an overflowing lake cuts its outlet down to a remnant
+        let k = 0, w = 0; if (f < 1) { while (k < 15 && (w += hyp[b * 16 + k]) < g * B.area) k++; } else k = 3;
         B.level = B.min + (B.spill - B.min) * k / 16; out = Math.max(0, Q[c] - ev);
       }
       Q[rcv[c]] += out;
